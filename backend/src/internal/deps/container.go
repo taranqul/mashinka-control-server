@@ -12,7 +12,7 @@ type Container struct {
 }
 
 func NewContainer(cf *config.Config, logger *zap.Logger) *Container {
-	robotService := service.NewRobotService()
+	robotService := service.NewRobotService(logger)
 	return &Container{
 		robotService: robotService,
 	}

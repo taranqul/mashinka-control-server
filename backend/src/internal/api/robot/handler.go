@@ -1,6 +1,7 @@
 package robot
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -11,6 +12,7 @@ import (
 
 type RobotService interface {
 	GetRobotState(string) (domain.Robot, error)
+	PushFrame(ip string, img []byte)
 }
 
 type RobotHandler struct {
@@ -28,8 +30,8 @@ func NewRobotHandler(service RobotService, logger *zap.Logger, rg *gin.RouterGro
 }
 
 func (h *RobotHandler) Control(c *gin.Context) {
-	robot_address := c.ClientIP()
-	robot, err := h.service.GetRobotState(robot_address)
+	robotAddress := c.ClientIP()
+	robot, err := h.service.GetRobotState(robotAddress)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
@@ -38,8 +40,33 @@ func (h *RobotHandler) Control(c *gin.Context) {
 	c.String(http.StatusOK, resp)
 }
 
-func (*RobotHandler) Frame(c *gin.Context) {
-	c.JSON(http.StatusOK, "I'm healthy!")
+func (h *RobotHandler) Frame(c *gin.Context) {
+	file, err := c.FormFile("imageFile")
+	if err != nil {
+		h.logger.Warn("No imageFile field in frame request", zap.Error(err))
+		c.String(http.StatusBadRequest, "No imageFile field")
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		h.logger.Error("Failed to open uploaded frame", zap.Error(err))
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	defer src.Close()
+
+	img, err := io.ReadAll(src)
+	if err != nil {
+		h.logger.Error("Failed to read uploaded frame", zap.Error(err))
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+
+	robotAddress := c.ClientIP()
+	c.String(http.StatusOK, "OK")
+	go h.service.PushFrame(robotAddress, img)
+
 }
 
 func (h *RobotHandler) registerEndpoints(rg *gin.RouterGroup) {

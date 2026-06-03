@@ -3,6 +3,8 @@ package service
 import (
 	"sync"
 
+	"go.uber.org/zap"
+
 	"robot-control/internal/domain"
 )
 
@@ -15,10 +17,17 @@ type RobotInstance struct {
 
 type RobotService struct {
 	robots sync.Map
+	logger *zap.Logger
 }
 
-func NewRobotService() *RobotService {
-	return &RobotService{}
+func NewRobotService(logger *zap.Logger) *RobotService {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
+	return &RobotService{
+		logger: logger,
+	}
 }
 
 func (s *RobotService) getOrCreateInstance(ip string) *RobotInstance {
@@ -101,4 +110,24 @@ func (s *RobotService) SetRobotState(ip string, state domain.RobotMotors) error 
 
 	instance.state.Motors = state
 	return nil
+}
+
+func (s *RobotService) PushFrame(ip string, img []byte) {
+	instance := s.getOrCreateInstance(ip)
+
+	instance.mu.RLock()
+	stream := instance.VideoStream
+	claimed := instance.claimed
+	instance.mu.RUnlock()
+
+	if !claimed || stream == nil {
+		s.logger.Warn("Frame dropped: robot stream is not active", zap.String("ip", ip), zap.Int("bytes", len(img)))
+		return
+	}
+
+	select {
+	case stream <- img:
+	default:
+		s.logger.Warn("Frame dropped: robot stream queue is full", zap.String("ip", ip), zap.Int("bytes", len(img)))
+	}
 }
