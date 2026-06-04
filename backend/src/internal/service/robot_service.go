@@ -63,8 +63,11 @@ func (s *RobotService) GetRobotState(ip string) (domain.Robot, error) {
 }
 
 func (s *RobotService) ClaimRobot(ip string) (chan []byte, error) {
-	instance := s.getOrCreateInstance(ip)
-
+	val, ok := s.robots.Load(ip)
+	if !ok {
+		return nil, domain.ErrRobotDoesntExists
+	}
+	instance := val.(*RobotInstance)
 	instance.mu.Lock()
 	defer instance.mu.Unlock()
 

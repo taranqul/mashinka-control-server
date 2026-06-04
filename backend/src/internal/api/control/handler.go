@@ -10,6 +10,14 @@ import (
 	"robot-control/internal/domain"
 )
 
+const (
+	CmdStop     byte = 0
+	CmdForward  byte = 1
+	CmdBackward byte = 2
+	CmdLeft     byte = 3
+	CmdRight    byte = 4
+)
+
 type RobotService interface {
 	ClaimRobot(string) (chan []byte, error)
 	UnclaimRobot(string) error
@@ -30,8 +38,30 @@ func NewControlHandler(service RobotService, logger *zap.Logger, rg *gin.RouterG
 	return handler
 }
 
+func (h *ControlHandler) mapCommandToDomain(cmd byte) domain.RobotMotors {
+	var left, right int
+
+	switch cmd {
+	case CmdForward:
+		left, right = 1, 1
+	case CmdBackward:
+		left, right = -1, -1
+	case CmdLeft:
+		left, right = -1, 1 // Разворот на месте (левое назад, правое вперед)
+	case CmdRight:
+		left, right = 1, -1 // Разворот на месте (левое вперед, правое назад)
+	case CmdStop:
+		left, right = 0, 0
+	}
+
+	return domain.RobotMotors{
+		Left:  left,
+		Right: right,
+	}
+}
+
 func (h *ControlHandler) HandleConnections(c *gin.Context) {
-	header := c.GetHeader("ESP_IP")
+	header := c.Query("esp_ip")
 	h.logger.Info("Получен запрос на подключение", zap.String("ESP_IP", header))
 	messages, err := h.service.ClaimRobot(header)
 	if err != nil {
@@ -70,13 +100,38 @@ func (h *ControlHandler) HandleConnections(c *gin.Context) {
 	}()
 
 	go func() {
+		var lastCommand byte = CmdStop
+
 		for {
 			select {
 			case <-ctx.Done():
-				conn.Close(websocket.StatusNormalClosure, "Робот отключен сервером или соединение было закрыто")
 				return
 			case data := <-clientIncomingChan:
-				h.logger.Warn("Получено сообщение от клиента, но обработка не реализована", zap.ByteString("data", data))
+				if len(data) != 1 {
+					h.logger.Warn("Некорректный размер команды", zap.Int("len", len(data)))
+					continue
+				}
+
+				cmd := data[0]
+
+				if cmd > CmdRight {
+					h.logger.Warn("Получена неизвестная команда", zap.Uint8("cmd", cmd))
+					continue
+				}
+
+				if cmd == lastCommand {
+					continue
+				}
+
+				robotState := h.mapCommandToDomain(cmd)
+				err := h.service.SetRobotState(header, robotState)
+				if err != nil {
+					h.logger.Error("Сервис не смог применить команду", zap.Error(err))
+					continue
+				}
+
+				lastCommand = cmd
+				h.logger.Debug("Успешная команда - ", zap.Uint8("cmd", cmd))
 			}
 		}
 	}()

@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Управление роботом</title>
+    <style>
+        :root {
+            --bg-color: #0d0e12;
+            --panel-bg: rgba(30, 32, 41, 0.75);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --accent-cyan: #00f2fe;
+            --accent-blue: #4facfe;
+            --accent-stop: #ff4757;
+            --text-main: #f5f6fa;
+            --text-muted: #a0a5b5;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: radial-gradient(circle at center, #1e202c 0%, var(--bg-color) 100%);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        /* Эффект размытия заднего фона (Glassmorphism) */
+        .glass-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            border-radius: 24px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        /* Стили Попапа */
+        .popup-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 5, 8, 0.85);
+            backdrop-filter: blur(8px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: all 0.3s ease;
+        }
+        .popup-content {
+            padding: 40px 30px;
+            text-align: center;
+            width: 340px;
+        }
+        .popup-content h3 {
+            margin-top: 0;
+            margin-bottom: 25px;
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .popup-content label {
+            display: block;
+            text-align: left;
+            margin-top: 15px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .popup-content input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 14px 16px;
+            margin: 8px 0 18px 0;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            background: rgba(13, 14, 18, 0.5);
+            color: #fff;
+            font-size: 15px;
+            transition: all 0.2s ease;
+        }
+        .popup-content input:focus {
+            outline: none;
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 0 3px rgba(0, 242, 254, 0.15);
+        }
+        .popup-content button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+            color: #000;
+            font-weight: 600;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 15px;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 15px rgba(79, 172, 254, 0.3);
+        }
+        .popup-content button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(79, 172, 254, 0.5);
+        }
+        .popup-content button:active { transform: translateY(0); }
+
+        /* Панель статуса */
+        #status-panel {
+            margin-bottom: 25px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            padding: 10px 24px;
+            border-radius: 30px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #status-panel::before {
+            content: '';
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .connected { 
+            color: #2ed573; 
+            background: rgba(46, 213, 115, 0.1); 
+            border: 1px solid rgba(46, 213, 115, 0.2); 
+        }
+        .connected::before { background: #2ed573; box-shadow: 0 0 8px #2ed573; }
+        
+        .disconnected { 
+            color: var(--accent-stop); 
+            background: rgba(255, 71, 87, 0.1); 
+            border: 1px solid rgba(255, 71, 87, 0.2); 
+        }
+        .disconnected::before { background: var(--accent-stop); box-shadow: 0 0 8px var(--accent-stop); }
+
+        /* Основной контейнер рабочей зоны */
+        .workspace {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 25px;
+            max-width: 100%;
+        }
+
+        /* Контейнер для Видеопотока */
+        .video-container {
+            width: 480px;
+            height: 360px;
+            max-width: 90vw;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border-color);
+            position: relative;
+            background: #050508;
+        }
+        #stream-view {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* Сохраняет пропорции стрима */
+            display: none; /* Скрыто, пока нет кадров */
+        }
+        .video-placeholder {
+            position: absolute;
+            color: var(--text-muted);
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+
+        /* Контейнер пульта */
+        .joystick-container {
+            padding: 25px;
+        }
+
+        /* Джойстик / Кнопки */
+        .control-board {
+            display: grid;
+            grid-template-columns: repeat(3, 85px);
+            grid-template-rows: repeat(3, 85px);
+            gap: 15px;
+        }
+        .btn {
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        /* Иконки-стрелочки */
+        .arrow {
+            border: solid var(--text-main);
+            border-width: 0 3px 3px 0;
+            display: inline-block;
+            padding: 4px;
+            transition: all 0.15s ease;
+        }
+        .arrow.up    { transform: rotate(-135deg); -webkit-transform: rotate(-135deg); }
+        .arrow.left  { transform: rotate(135deg); -webkit-transform: rotate(135deg); }
+        .arrow.right { transform: rotate(-45deg); -webkit-transform: rotate(-45deg); }
+        .arrow.down  { transform: rotate(45deg); -webkit-transform: rotate(45deg); }
+
+        /* Ховеры и Активные состояния */
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.07);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        .btn:active {
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+            color: #000;
+            transform: scale(0.92);
+            box-shadow: 0 0 25px rgba(79, 172, 254, 0.4);
+            border-color: transparent;
+        }
+        .btn:active .arrow {
+            border-color: #000;
+        }
+
+        #btn-forward  { grid-column: 2; grid-row: 1; }
+        #btn-left     { grid-column: 1; grid-row: 2; }
+        
+        #btn-stop     { 
+            grid-column: 2; grid-row: 2; 
+            background: rgba(255, 71, 87, 0.1); 
+            border-color: rgba(255, 71, 87, 0.3);
+            color: var(--accent-stop);
+            font-weight: 700;
+            border-radius: 50%;
+        }
+        #btn-stop:hover { background: rgba(255, 71, 87, 0.2); }
+        #btn-stop:active { 
+            background: var(--accent-stop); 
+            color: #fff;
+            box-shadow: 0 0 25px rgba(255, 71, 87, 0.5);
+            transform: scale(0.92);
+        }
+
+        #btn-right    { grid-column: 3; grid-row: 2; }
+        #btn-backward { grid-column: 2; grid-row: 3; }
+
+        @media (min-width: 768px) {
+            .workspace {
+                flex-direction: row;
+                align-items: center;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="connection-popup" class="popup-overlay">
+        <div class="popup-content glass-panel">
+            <h3>Подключение к роботу</h3>
+            
+            <label for="server-url">Адрес сервера</label>
+            <input type="text" id="server-url" value="ws://localhost:8080/ws" placeholder="ws://localhost:8080/ws">
+            
+            <label for="esp-ip">IP-адрес робота (ESP32)</label>
+            <input type="text" id="esp-ip" value="192.168.1.50" placeholder="192.168.1.XX">
+            
+            <button onclick="connectToServer()">Подключиться</button>
+        </div>
+    </div>
+
+    <div id="status-panel" class="disconnected">Статус: Отключен</div>
+
+    <div class="workspace">
+        <div class="video-container glass-panel">
+            <div id="video-placeholder" class="video-placeholder">Ожидание видеопотока...</div>
+            <img id="stream-view" alt="Робот-камера">
+        </div>
+
+        <div class="joystick-container glass-panel">
+            <div class="control-board">
+                <button class="btn" id="btn-forward"  onmousedown="sendCmd(1)" ontouchstart="sendCmd(1)"><i class="arrow up"></i></button>
+                <button class="btn" id="btn-left"     onmousedown="sendCmd(3)" ontouchstart="sendCmd(3)"><i class="arrow left"></i></button>
+                <button class="btn" id="btn-stop"     onmousedown="sendCmd(0)" ontouchstart="sendCmd(0)">STOP</button>
+                <button class="btn" id="btn-right"    onmousedown="sendCmd(4)" ontouchstart="sendCmd(4)"><i class="arrow right"></i></button>
+                <button class="btn" id="btn-backward" onmousedown="sendCmd(2)" ontouchstart="sendCmd(2)"><i class="arrow down"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let currentImgUrl = null;
+
+        const CMD_STOP     = 0;
+        const CMD_FORWARD  = 1;
+        const CMD_BACKWARD = 2;
+        const CMD_LEFT     = 3;
+        const CMD_RIGHT    = 4;
+
+        const streamView = document.getElementById('stream-view');
+        const videoPlaceholder = document.getElementById('video-placeholder');
+
+        function connectToServer() {
+            const urlInput = document.getElementById('server-url').value;
+            const espIpInput = document.getElementById('esp-ip').value;
+            const statusPanel = document.getElementById('status-panel');
+            const popup = document.getElementById('connection-popup');
+
+            if (!espIpInput.trim()) {
+                alert("Пожалуйста, введите IP-адрес робота!");
+                return;
+            }
+
+            statusPanel.innerText = "Статус: Подключение...";
+            
+            const fullUrl = `${urlInput}?esp_ip=${encodeURIComponent(espIpInput)}`;
+            
+            ws = new WebSocket(fullUrl);
+            ws.binaryType = "arraybuffer";
+
+            ws.onopen = () => {
+                statusPanel.innerText = `Статус: Подключен к Роботу (${espIpInput})`;
+                statusPanel.className = "connected";
+                popup.style.opacity = "0";
+                setTimeout(() => popup.style.display = "none", 300);
+                console.log("Соединение установлено с " + fullUrl);
+            };
+
+            ws.onclose = (event) => {
+                statusPanel.innerText = "Статус: Отключен";
+                statusPanel.className = "disconnected";
+                
+                // Скрываем видео при отключении
+                streamView.style.display = "none";
+                videoPlaceholder.style.display = "block";
+                
+                popup.style.display = "flex";
+                setTimeout(() => popup.style.opacity = "1", 10);
+                console.log("Соединение закрыто", event);
+            };
+
+            ws.onerror = (error) => {
+                alert("Не удалось подключиться. Проверьте адрес сервера.");
+                statusPanel.innerText = "Статус: Ошибка подключения";
+                statusPanel.className = "disconnected";
+            };
+
+            ws.onmessage = (event) => {
+                // Проверяем, что пришли бинарные данные
+                if (event.data instanceof ArrayBuffer) {
+                    // Создаем Blob из сырых байт (задаем MIME-тип jpeg)
+                    const blob = new Blob([event.data], { type: 'image/jpeg' });
+                    
+                    // Генерируем временную DOM-ссылку на этот Blob
+                    const newImgUrl = URL.createObjectURL(blob);
+                    
+                    // Заменяем источник картинки на новый кадр
+                    streamView.src = newImgUrl;
+
+                    // Показываем элемент изображения, если это первый кадр
+                    if (streamView.style.display !== "block") {
+                        streamView.style.display = "block";
+                        videoPlaceholder.style.display = "none";
+                    }
+
+                    // Освобождаем память от предыдущего кадра, чтобы вкладка не упала
+                    if (currentImgUrl) {
+                        URL.revokeObjectURL(currentImgUrl);
+                    }
+                    
+                    // Сохраняем ссылку на текущий кадр для последующей очистки
+                    currentImgUrl = newImgUrl;
+                }
+            };
+        }
+
+        function sendCmd(cmdCode) {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                console.warn("Нет подключения к серверу!");
+                return;
+            }
+            const buffer = new Uint8Array([cmdCode]);
+            ws.send(buffer);
+            console.log("Отправлена команда:", cmdCode);
+        }
+
+        // Управление с клавиатуры
+        document.addEventListener('keydown', (event) => {
+            if (document.getElementById('connection-popup').style.display === "none") {
+                switch(event.key.toLowerCase()) {
+                    case 'w': case 'arrowup':    sendCmd(CMD_FORWARD); break;
+                    case 's': case 'arrowdown':  sendCmd(CMD_BACKWARD); break;
+                    case 'a': case 'arrowleft':  sendCmd(CMD_LEFT); break;
+                    case 'd': case 'arrowright': sendCmd(CMD_RIGHT); break;
+                    case ' ':                    sendCmd(CMD_STOP); event.preventDefault(); break;
+                }
+            }
+        });
+    </script>
+</body>
+</html>

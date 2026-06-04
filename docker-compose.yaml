@@ -1,9 +1,17 @@
 services:
-  mashinka-control-server:
-    container_name: mashinka-control
+  backend:
+    container_name: mashinka-backend
     build: 
       context: ./backend
-      dockerfile: Dockerfile      
+      dockerfile: Dockerfile
     ports:
       - "8080:8080"
+  
+  frontend:
+    container_name: mashinka-web
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "80:80"
 

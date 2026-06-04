@@ -7,7 +7,7 @@ import (
 )
 
 type Config struct {
-	LogLevel string `env:"LOG_LEVEL" envDefault:"INFO"`
+	LogLevel string `env:"LOG_LEVEL" envDefault:"DEBUG"`
 	Port     string `env:"PORT" envDefault:":8080"`
 }
 

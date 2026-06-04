@@ -3,6 +3,7 @@ package robot
 import (
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -31,13 +32,20 @@ func NewRobotHandler(service RobotService, logger *zap.Logger, rg *gin.RouterGro
 
 func (h *RobotHandler) Control(c *gin.Context) {
 	robotAddress := c.ClientIP()
+	h.logger.Debug("Запрос на получение контроля", zap.String("IP", robotAddress))
+
 	robot, err := h.service.GetRobotState(robotAddress)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
+
 	resp := robot.GetStringState()
-	c.String(http.StatusOK, resp)
+	bodyBytes := []byte(resp)
+	c.Header("Content-Length", strconv.Itoa(len(bodyBytes)))
+
+	// Отправляем
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", bodyBytes)
 }
 
 func (h *RobotHandler) Frame(c *gin.Context) {
